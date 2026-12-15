@@ -91,3 +91,56 @@ def test_capif_publish_discover_authorise_invoke():
     assert len(core.log) == 1
     with pytest.raises(PermissionError):
         core.discover("inv-unknown")
+
+# --- NEF -------------------------------------------------------------------
+from core5g.nef import Nef
+
+def _nef(policy=None):
+    core = CapifCore(b"s" * 32)
+    api = core.publish("nef-1", "monitoring-event", "v1", ["monitoring-event-subscriptions"])
+    nef = Nef(Aef("nef-1", b"s" * 32, core), api,
+              {"alice@af.example": "imsi-001010000000001", "bob@af.example": "imsi-001010000000002"},
+              policy or {"af-A": {"types": {"LOCATION_REPORTING", "UE_REACHABILITY"},
+                                  "location_level": "TA", "max_subs": 2}})
+    inv = core.onboard("af-A")
+    core.grant(inv, api)
+    return nef, core.authorise(inv, api, now=0), core, api
+
+LOC = {"tai": "00101-000001", "ncgi": "00101-000000001"}
+
+def test_nef_needs_capif_token_and_policy():
+    nef, tok, core, api = _nef()
+    assert nef.subscribe("x.y", "af-A", "alice@af.example", "UE_REACHABILITY", 1)[0] == 401
+    assert nef.subscribe(tok, "af-A", "alice@af.example", "LOSS_OF_CONNECTIVITY", 1)[0] == 403
+    assert nef.subscribe(tok, "af-B", "alice@af.example", "UE_REACHABILITY", 1)[0] == 403
+    assert nef.subscribe(tok, "af-A", "eve@af.example", "UE_REACHABILITY", 1)[0] == 404
+    assert nef.subscribe(tok, "af-A", "alice@af.example", "UE_REACHABILITY")[0] == 400
+    assert nef.subscribe(tok, "af-A", "alice@af.example", "UE_REACHABILITY", 1, now=10_000)[0] == 401
+
+def test_nef_hides_supi_and_masks_location():
+    nef, tok, *_ = _nef()
+    code, sid = nef.subscribe(tok, "af-A", "alice@af.example", "LOCATION_REPORTING", 5)
+    assert code == 201
+    assert nef.on_core_event("imsi-001010000000001", "LOCATION_REPORTING", LOC) == 1
+    n = nef.outbox[-1]
+    assert n["externalId"] == "alice@af.example" and "imsi" not in repr(n)
+    assert n["report"] == {"tai": LOC["tai"]}          # TA level only, cell removed
+    pol = {"af-A": {"types": {"LOCATION_REPORTING"}, "location_level": "CELL", "max_subs": 1}}
+    nef2, tok2, *_ = _nef(pol)
+    nef2.subscribe(tok2, "af-A", "alice@af.example", "LOCATION_REPORTING", 1)
+    nef2.on_core_event("imsi-001010000000001", "LOCATION_REPORTING", LOC)
+    assert nef2.outbox[-1]["report"] == LOC
+
+def test_nef_report_count_expiry_quota_and_routing():
+    nef, tok, *_ = _nef()
+    _, s1 = nef.subscribe(tok, "af-A", "alice@af.example", "UE_REACHABILITY", max_reports=2)
+    _, s2 = nef.subscribe(tok, "af-A", "bob@af.example", "UE_REACHABILITY", expire_time=100)
+    assert nef.subscribe(tok, "af-A", "bob@af.example", "LOCATION_REPORTING", 1)[0] == 429
+    alice, bob = "imsi-001010000000001", "imsi-001010000000002"
+    assert [nef.on_core_event(alice, "UE_REACHABILITY", {"reachable": True}) for _ in range(3)] == [1, 1, 0]
+    assert s1 not in nef.subs                           # ended after 2 reports
+    assert nef.on_core_event(bob, "LOCATION_REPORTING", LOC) == 0   # wrong type
+    assert nef.on_core_event(bob, "UE_REACHABILITY", {}, now=50) == 1
+    assert nef.on_core_event(bob, "UE_REACHABILITY", {}, now=100) == 0
+    assert s2 not in nef.subs                           # expired
+    assert nef.unsubscribe(s2) == (404, "no such subscription")

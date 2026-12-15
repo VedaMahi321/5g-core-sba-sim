@@ -15,6 +15,7 @@ no NAS encoding and no SUCI concealment.
 | `core5g/aka.py` | 5G-AKA between UDM/ARPF + AUSF, AMF/SEAF and the USIM, with SQN resync (AUTS) | TS 33.501 6.1.3.2, TS 33.102 6.3.5 | success, MAC failure, replay then resync, serving-network binding |
 | `core5g/nrf.py` | NF register, heartbeat, suspend on missed heartbeat, discovery by type / S-NSSAI / PLMN / service, weighted selection | TS 23.502 5.2.7, TS 29.510 | filter cases; selection shares vs capacity x (100 - load) within 1 % |
 | `core5g/capif.py` | CAPIF: AEF publishes a service API, invoker onboards, discovers, is authorised, calls the AEF with a signed token; invocations logged | TS 23.222, TS 29.222 | valid call, missing grant, expired / tampered token, unknown resource, not onboarded |
+| `core5g/nef.py` | NEF as a CAPIF AEF: AF authorisation, External-Id to SUPI translation (SUPI never returned), monitoring-event subscriptions ending on report count or expiry, per-AF quota, location masked to TA or cell by operator policy | TS 23.501 6.2.5, TS 23.502 4.15, TS 29.122 MonitoringEvent (used by TS 29.522) | token/policy/identifier refusals, SUPI absent from notifications, masking, report count, expiry, quota, event routing |
 
 ## Run
 
@@ -30,6 +31,8 @@ pytest -q
   building the KDF input string independently and by both ends of 5G-AKA deriving the same K_SEAF.
 - The CAPIF token is a simple HMAC-signed claim set chosen for clarity; real deployments use
   OAuth 2.0 access tokens (TS 33.122).
+- The NEF covers monitoring events only (three types); AF traffic influence and QoS requests
+  (TS 29.522 AsSessionWithQoS, TrafficInfluence) are not modelled.
 - SEQ advances in steps of 32 with IND = 0; the full SQN array scheme of TS 33.102 Annex C is not modelled.
 
 MIT licence.
