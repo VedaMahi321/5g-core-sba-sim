@@ -1,6 +1,6 @@
 # 5g-core-sba-sim
 
-![checks](https://github.com/VedaMahi321/5g-core-sba-sim/actions/workflows/checks.yml/badge.svg)
+![checks](https://github.com/VedaMahi321/5g-core-sba-sim/actions/workflows/checks.yml/badge.svg) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25416823.svg)](https://doi.org/10.5281/zenodo.25416823)
 
 Pieces of the 5G core written from the public 3GPP specifications, in plain Python with
 no crypto libraries, and checked against the published test vectors where they exist.
